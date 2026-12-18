@@ -1,0 +1,31 @@
+{
+  "cameraName": "estoque",
+
+  "twilioAccountSid": "ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "twilioApiKeySid": "SKxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "twilioSecret": "COLE_AQUI_O_SECRET_DA_API_KEY",
+  "twilioFromNumber": "+15551234567",
+  "alertPhoneNumber": "+5511999999999",
+  "callVoice": "Google.pt-BR-Wavenet-D",
+  "callRetries": 2,
+
+  "anthropicApiKey": "sk-ant-...",
+  "anthropicModel": "claude-haiku-5-5",
+  "useAIConfirmation": true,
+
+  "telegramBotToken": "123456789:AA...",
+  "telegramChatId": "123456789",
+
+  "healthcheckURL": "https://hc-ping.com/seu-uuid-aqui",
+  "heartbeatMinutes": 2,
+
+  "armStartHour": 19,
+  "armEndHour": 7,
+  "minConfidence": 0.5,
+  "consecutiveHits": 2,
+  "cooldownMinutes": 10,
+  "darkThresholdPercent": 6,
+
+  "unpluggedGraceSeconds": 60,
+  "lowBatteryPercent": 30
+}
