@@ -1,0 +1,68 @@
+name: Capturas do APK
+on:
+  workflow_dispatch:
+    inputs:
+      run: { description: "Execução com o APK", required: true }
+permissions:
+  actions: read
+  contents: read
+jobs:
+  capturas-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Transcritor-Android
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+      - name: Ativar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Roteiro
+        run: |
+          cat > shots.sh <<'SH'
+          mkdir -p shots
+          adb install -r Transcritor.apk
+          P=com.limapapauniform.transcritor
+          snap() { sleep "${2:-4}"; adb exec-out screencap -p > shots/$1.png; }
+          adb shell am start -W -n $P/.MainActivity
+          snap a0_vazio 8
+          adb shell input tap 540 1488
+          snap a1_editor 8
+          adb shell input tap 540 1000
+          snap a2_editando 4
+          adb shell input keyevent 111
+          adb shell input keyevent 4
+          sleep 1
+          adb shell input keyevent 4
+          snap a3_lista 4
+          adb shell input tap 855 219
+          snap a4_ajustes 4
+          adb shell input tap 540 420
+          snap a5_aparencia 4
+          adb shell input keyevent 4
+          sleep 1
+          adb shell input keyevent 4
+          adb shell cmd uimode night yes
+          sleep 3
+          adb shell input tap 540 400
+          snap a6_editor_escuro 6
+          adb shell input keyevent 4
+          snap a7_lista_escura 4
+          adb logcat -d | grep -iE "flutter|AndroidRuntime" | tail -80 > shots/log.txt || true
+          SH
+      - name: Emulador e capturas
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash shots.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: capturas-apk, path: shots }

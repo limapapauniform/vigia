@@ -1,0 +1,1 @@
+{"text":"x","segments":[{"id":0,"start":0.0,"end":3.2,"text":" Olá, tudo bem?","speaker":"SPEAKER_00","words":[{"word":" Olá,","start":0.0,"end":0.6},{"word":" tudo","start":0.7,"end":1.1},{"word":" bem?","start":1.1,"end":1.5}]},{"id":1,"start":3.2,"end":6.0,"text":" Tudo ótimo.","speaker":"SPEAKER_01"}]}

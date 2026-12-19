@@ -1,0 +1,86 @@
+name: Capturas de tela
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  screenshots:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+      - run: brew install xcodegen && xcodegen generate
+      - name: Vídeo de teste
+        run: |
+          which ffmpeg || brew install ffmpeg
+          ffmpeg -v error -f lavfi -i "gradients=s=1280x720:c0=0x2b3a4a:c1=0x7a5c3e:speed=0.02:d=245" \
+            -i Tests/exemplo.mp3 -shortest -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac /tmp/video.mp4 \
+          || ffmpeg -v error -f lavfi -i "color=c=0x3a4a5a:s=1280x720:d=245" -i Tests/exemplo.mp3 -shortest \
+            -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac /tmp/video.mp4
+          ls -la /tmp/video.mp4
+      - name: Compilar para o simulador
+        run: |
+          set +e
+          xcodebuild -project Transcritor.xcodeproj -scheme Transcritor -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath dd CODE_SIGNING_ALLOWED=NO build > sim.log 2>&1
+          code=$?; grep -E "error:|BUILD" sim.log | head -50; exit $code
+      - name: Capturar telas
+        run: |
+          set -x
+          DEV=$(xcrun simctl list devices available | grep -m1 "iPad Pro 11" | grep -oE "[0-9A-F-]{36}")
+          [ -z "$DEV" ] && DEV=$(xcrun simctl list devices available | grep -m1 "iPad" | grep -oE "[0-9A-F-]{36}")
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool true
+          defaults write com.apple.iphonesimulator DevicePreferences -dict-add "$DEV" '<dict><key>ConnectHardwareKeyboard</key><true/><key>SimulatorWindowOrientation</key><string>LandscapeLeft</string></dict>' || true
+          xcrun simctl boot "$DEV"; xcrun simctl bootstatus "$DEV"
+          xcrun simctl spawn "$DEV" defaults write com.apple.Preferences.KeyboardSettings EnableSoftwareKeyboard -bool false || true
+          sleep 20
+          open -a Simulator --args -CurrentDeviceUDID "$DEV"; sleep 8
+          osascript -e 'tell application "Simulator" to activate' -e 'delay 1' \
+            -e 'tell application "System Events" to key code 123 using command down' || true
+          sleep 3
+          APP=$(find dd/Build/Products -name Transcritor.app -maxdepth 3 | head -1)
+          xcrun simctl install "$DEV" "$APP"
+          xcrun simctl status_bar "$DEV" override --time 9:41 --batteryLevel 100 --batteryState charged --wifiBars 3 || true
+          B=com.limapapauniform.transcritor
+          mkdir -p shots
+          shot() { name=$1; shift; xcrun simctl launch "$DEV" $B "$@"; sleep 5; xcrun simctl io "$DEV" screenshot shots/$name.png; xcrun simctl terminate "$DEV" $B; }
+          xcrun simctl ui "$DEV" appearance dark
+          shot 00_vazio
+          shot 00_teste -teste
+          rm -rf "$(xcrun simctl get_app_container "$DEV" $B data)/Documents/Transcrições"
+          DATA=$(xcrun simctl get_app_container "$DEV" $B data)
+          python3 Tests/seed.py Tests/exemplo_faster_whisper.json Tests/exemplo.mp3 /tmp/video.mp4 "$DATA/Documents"
+          shot 01_lista
+          shot 02_editor -abrir
+          shot 03_editando -abrir -editar
+          shot 04_video_esquerda -abrir -video
+          shot 05_video_direita -abrir -video -layoutVideo 1
+          shot 06_video_em_cima -abrir -video -layoutVideo 2
+          shot 07_barra_em_cima_play_junto -abrir -posicaoBarra 1 -estiloPlay 1
+          shot 07b_barra_direita -abrir -posicaoBarra 3
+          shot 07c_barra_esquerda_video -abrir -video -posicaoBarra 2 -cabecalhoVidro NO -cabecalhoFundo 2
+          shot 08_cores -abrir -video -corPlay wada:6 -corBarra wada:6 -corPalavra wada:6 -fundoPreto YES
+          shot 09_texto_cru -abrir -texto
+          shot 10_busca -abrir -buscar
+          shot 11_ajustes -ajustes
+          shot 12_ajustes_cores -ajustes -paginaAjustes cores
+          shot 13_ajustes_layout -ajustes -paginaAjustes layout
+          shot 14_ajustes_aparencia -ajustes -paginaAjustes aparencia
+          shot 14b_ajustes_vidro -ajustes -paginaAjustes vidro
+          shot 15_ajustes_reproducao -ajustes -paginaAjustes reproducao
+          shot 16_atalhos -atalhos
+          shot 17_nova -novo
+          shot 18_informacoes -abrir -info
+          shot 19_monitor -abrir -monitor
+          xcrun simctl ui "$DEV" appearance light
+          shot 20_claro -abrir
+          shot 21_ajustes_claro -ajustes -paginaAjustes leitura
+          ls -la shots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: capturas
+          path: shots

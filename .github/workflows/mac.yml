@@ -1,0 +1,53 @@
+name: Gerar Mac
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["Sources/**", "Resources/**", "project.yml", ".github/workflows/mac.yml"]
+
+jobs:
+  mac:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+      - run: brew install xcodegen && xcodegen generate
+      - name: Compilar para Mac
+        run: |
+          set +e
+          xcodebuild -project Transcritor.xcodeproj -scheme Transcritor -configuration Release \
+            -destination 'generic/platform=macOS,variant=Mac Catalyst' -derivedDataPath dd \
+            CODE_SIGNING_ALLOWED=NO build > mac.log 2>&1
+          code=$?; grep -E "error:|BUILD" mac.log | sort -u | head -60; exit $code
+      - name: Assinar e empacotar
+        run: |
+          APP=$(find dd/Build/Products -maxdepth 2 -name Transcritor.app | head -1)
+          echo "$APP"
+          codesign --force --deep -s - "$APP"
+          codesign -dv "$APP" 2>&1 | head -5
+          ditto -c -k --keepParent "$APP" Transcritor-Mac.zip
+          echo "APP=$APP" >> $GITHUB_ENV
+      - name: Capturas no Mac
+        run: |
+          which ffmpeg || brew install ffmpeg
+          ffmpeg -v error -f lavfi -i "gradients=s=1280x720:c0=0x2b3a4a:c1=0x7a5c3e:speed=0.02:d=245" \
+            -i Tests/exemplo.mp3 -shortest -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac /tmp/video.mp4
+          mkdir -p shots
+          open "$APP"; sleep 8; screencapture -x shots/mac_0_vazio.png; (pkill -x Transcritor || true); sleep 2
+          ls ~/Documents || true
+          python3 Tests/seed.py Tests/exemplo_faster_whisper.json Tests/exemplo.mp3 /tmp/video.mp4 "$HOME/Documents"
+          open "$APP"; sleep 6; screencapture -x shots/mac_1_lista.png; (pkill -x Transcritor || true); sleep 2
+          open "$APP" --args -abrir; sleep 8; screencapture -x shots/mac_2_editor.png; (pkill -x Transcritor || true); sleep 2
+          open "$APP" --args -abrir -video; sleep 8; screencapture -x shots/mac_3_video.png; (pkill -x Transcritor || true); sleep 2
+          open "$APP" --args -ajustes; sleep 6; screencapture -x shots/mac_4_ajustes.png; (pkill -x Transcritor || true)
+          ls -la shots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Transcritor-Mac
+          path: Transcritor-Mac.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: capturas-mac
+          path: shots

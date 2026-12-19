@@ -1,0 +1,4 @@
+[00:00:00] Primeira fala do teste.
+[00:00:15] Segunda fala
+que continua na linha seguinte.
+[00:01:02] Terceira.

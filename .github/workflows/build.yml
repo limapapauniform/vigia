@@ -1,0 +1,56 @@
+name: Gerar IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Usar o Xcode mais recente
+        run: |
+          XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+
+      - name: Testar leitura das transcrições e exportação Word
+        run: |
+          swiftc -target arm64-apple-macos14 Sources/Models.swift Sources/TranscriptParser.swift \
+            Sources/Docx.swift Sources/Zip.swift Sources/Exporters.swift Tests/main.swift -o /tmp/testes
+          /tmp/testes Tests
+          unzip -t /tmp/saida.docx
+          echo "---- texto do .docx ----"
+          textutil -convert txt -stdout /tmp/saida.docx
+          textutil -convert txt -stdout /tmp/saida_sem_falantes.docx | head -5
+
+      - name: Instalar XcodeGen
+        run: brew install xcodegen
+
+      - name: Gerar projeto Xcode
+        run: xcodegen generate
+
+      - name: Compilar (sem assinatura)
+        run: |
+          set +e
+          xcodebuild -project Transcritor.xcodeproj -target Transcritor -configuration Release \
+            -sdk iphoneos SYMROOT="$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build > build.log 2>&1
+          code=$?
+          grep -E "error:|warning: .*(deprecated|never|unused)|BUILD (SUCCEEDED|FAILED)" build.log | sort -u | head -150
+          exit $code
+
+      - name: Empacotar .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/Release-iphoneos/Transcritor.app Payload/
+          zip -qry Transcritor.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Transcritor-ipa
+          path: Transcritor.ipa

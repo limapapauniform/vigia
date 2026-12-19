@@ -1,0 +1,40 @@
+name: transcritor
+description: Editor de transcrições com áudio e vídeo sincronizados.
+publish_to: none
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  media_kit: ^1.1.11
+  media_kit_video: ^1.2.5
+  media_kit_libs_video: ^1.0.5
+  file_picker: ">=8.1.2 <13.0.0"
+  path_provider: ^2.1.4
+  path: ^1.9.0
+  shared_preferences: ^2.3.2
+  archive: ^3.6.1
+  uuid: ^4.5.1
+  scrollable_positioned_list: ^0.3.8
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+  flutter_launcher_icons: ^0.14.1
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/exemplo.mp3
+    - assets/exemplo_transcricao.json
+
+flutter_launcher_icons:
+  android: true
+  image_path: assets/icone.png
+  windows:
+    generate: true
+    image_path: assets/icone.png
