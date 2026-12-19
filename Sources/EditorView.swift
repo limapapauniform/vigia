@@ -64,6 +64,11 @@ struct EditorView: View {
     @AppStorage(Setting.headerProgress) private var headerProgress = true
     @AppStorage(Setting.headerBackground) private var headerBackground = 0
     @AppStorage(Setting.headerGlass) private var headerGlass = true
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    /// iPhone (ou janela estreita): vídeo sempre em cima, barra embaixo ou em cima, margens menores.
+    private var phone: Bool { sizeClass == .compact }
+    private var margin: CGFloat { phone ? 14 : 28 }
 
     private var style: ReadingStyle {
         ReadingStyle(font: FontChoice(rawValue: font)?.design ?? .default, size: size, spacing: spacing,
@@ -75,9 +80,9 @@ struct EditorView: View {
     private var layout: VideoLayout { VideoLayout(rawValue: videoLayout) ?? .left }
     private var barOnTop: Bool { barPosition == 1 }
     /// 2 = barra em pé à esquerda, 3 = à direita.
-    private var barOnSide: Bool { barPosition >= 2 }
+    private var barOnSide: Bool { barPosition >= 2 && !phone }
     private var hasVideo: Bool { editor.project.kind == .video }
-    private var sideVideo: Bool { hasVideo && layout != .top }
+    private var sideVideo: Bool { hasVideo && layout != .top && !phone }
 
     private var content: some View {
         GeometryReader { geo in
@@ -91,10 +96,11 @@ struct EditorView: View {
                 VStack(spacing: 0) {
                     VideoSurface(player: editor.player.av)
                         .aspectRatio(16 / 9, contentMode: .fit)
-                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: phone ? 14 : 20, style: .continuous))
                         .onTapGesture { editor.player.toggle() }
-                        .frame(height: geo.size.height * 0.42)
+                        .frame(height: geo.size.height * (phone ? 0.3 : 0.42))
                         .frame(maxWidth: .infinity)
+                        .padding(.horizontal, phone ? 14 : 0)
                         .padding(.top, barOnTop ? 0 : 12)
                         .padding(.bottom, 16)
                     transcriptColumn(withBar: true)
@@ -115,9 +121,9 @@ struct EditorView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            if barPosition == 2 { sideBar }
+            if barPosition == 2 && !phone { sideBar }
             content
-            if barPosition == 3 { sideBar }
+            if barPosition == 3 && !phone { sideBar }
         }
         .background(AppBackground().ignoresSafeArea())
         .overlay(alignment: .top) {
@@ -218,11 +224,11 @@ struct EditorView: View {
         let withBar = requested && !barOnSide
         if withBar && barOnTop {
             transcript.safeAreaBar(edge: .top, spacing: 0) {
-                bar(compact: false).padding(.top, 8).padding(.bottom, 4)
+                bar(compact: phone, horizontalPadding: margin).padding(.top, 8).padding(.bottom, 4)
             }
         } else if withBar {
             transcript.safeAreaBar(edge: .bottom, spacing: 0) {
-                bar(compact: false).padding(.bottom, 12)
+                bar(compact: phone, horizontalPadding: margin).padding(.bottom, phone ? 4 : 12)
             }
         } else {
             transcript
@@ -247,7 +253,7 @@ struct EditorView: View {
     }
 
     private func bar(compact: Bool, horizontalPadding: CGFloat = 28) -> some View {
-        TransportBar(player: editor.player, separatePlay: playStyle == 0, compact: compact,
+        TransportBar(player: editor.player, separatePlay: playStyle == 0, compact: compact, phone: phone,
                      onSkip: { editor.perform($0 ? .forward : .back) })
             .frame(maxWidth: compact ? .infinity : style.column)
             .padding(.horizontal, horizontalPadding)
@@ -273,7 +279,7 @@ struct EditorView: View {
                     }
                 }
                 .frame(maxWidth: style.column)
-                .padding(.horizontal, 28)
+                .padding(.horizontal, phone ? 2 : 28)
                 .padding(.top, editor.showFind ? 84 : 16)
                 .padding(.bottom, 32)
                 .frame(maxWidth: .infinity)
@@ -302,10 +308,100 @@ struct SegmentRow: View {
     var focus: FocusState<UUID?>.Binding
     let editor: Editor
     @State private var selection: TextSelection?
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     private var lit: Bool { !style.dimInactive || isActive || (isEditing && focus.wrappedValue == segment.id) }
 
+    @ViewBuilder
+    private var timeButton: some View {
+        Button { editor.play(segment) } label: {
+            HStack(spacing: 4) {
+                Text(timecode(segment.start))
+                if style.showReviewed && segment.reviewed {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 9, weight: .bold))
+                }
+            }
+            .font(.system(size: 12, weight: .medium).monospacedDigit())
+            .foregroundStyle(lit ? Theme.secondary : Theme.faded)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     var body: some View {
+        Group {
+            if sizeClass == .compact { phoneBody } else { wideBody }
+        }
+        .foregroundStyle(lit ? Theme.text : Theme.faded)
+        .padding(.vertical, 10)
+        .padding(.horizontal, 14)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(!style.dimInactive && isActive ? Theme.highlight : .clear)
+        )
+        .animation(.easeOut(duration: 0.18), value: lit)
+        .contextMenu {
+            Button("Tocar daqui", systemImage: "play") { editor.play(segment) }
+            Button(segment.reviewed ? "Desmarcar revisado" : "Marcar como revisado", systemImage: "checkmark") {
+                segment.reviewed.toggle()
+                editor.changed()
+            }
+            Menu("Quem fala", systemImage: "person") {
+                ForEach(editor.project.speakers.indices, id: \.self) { i in
+                    Button(editor.project.speakers[i]) {
+                        segment.speaker = segment.speaker == i ? nil : i
+                        editor.changed()
+                    }
+                }
+            }
+            Divider()
+            Button("Dividir no cursor", systemImage: "scissors") { editor.split() }
+                .disabled(!(isEditing && focus.wrappedValue == segment.id))
+            Button("Juntar com o trecho de cima", systemImage: "arrow.up.to.line") {
+                editor.mergeWithPrevious(segment)
+            }
+        }
+    }
+
+    /// No iPhone o tempo e quem fala ficam numa linha acima do texto.
+    private var phoneBody: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if style.showTimecodes || speaker != nil {
+                HStack(spacing: 8) {
+                    if style.showTimecodes { timeButton }
+                    if let speaker {
+                        Text(speaker)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(lit ? Theme.secondary : Theme.faded)
+                    }
+                }
+            }
+            if isEditing {
+                field
+            } else {
+                textView
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var textView: some View {
+        Group {
+            if isActive && style.wordHighlight {
+                SpokenText(segment: segment, player: editor.player)
+            } else {
+                Text(segment.text.isEmpty ? " " : segment.text)
+            }
+        }
+        .font(style.textFont)
+        .lineSpacing(style.spacing)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .onTapGesture { editor.edit(segment) }
+    }
+
+    private var wideBody: some View {
         HStack(alignment: .firstTextBaseline, spacing: 16) {
             if style.showTimecodes {
                 Button { editor.play(segment) } label: {
@@ -346,35 +442,6 @@ struct SegmentRow: View {
                     .contentShape(Rectangle())
                     .onTapGesture { editor.edit(segment) }
                 }
-            }
-        }
-        .foregroundStyle(lit ? Theme.text : Theme.faded)
-        .padding(.vertical, 10)
-        .padding(.horizontal, 14)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(!style.dimInactive && isActive ? Theme.highlight : .clear)
-        )
-        .animation(.easeOut(duration: 0.18), value: lit)
-        .contextMenu {
-            Button("Tocar daqui", systemImage: "play") { editor.play(segment) }
-            Button(segment.reviewed ? "Desmarcar revisado" : "Marcar como revisado", systemImage: "checkmark") {
-                segment.reviewed.toggle()
-                editor.changed()
-            }
-            Menu("Quem fala", systemImage: "person") {
-                ForEach(editor.project.speakers.indices, id: \.self) { i in
-                    Button(editor.project.speakers[i]) {
-                        segment.speaker = segment.speaker == i ? nil : i
-                        editor.changed()
-                    }
-                }
-            }
-            Divider()
-            Button("Dividir no cursor", systemImage: "scissors") { editor.split() }
-                .disabled(!(isEditing && focus.wrappedValue == segment.id))
-            Button("Juntar com o trecho de cima", systemImage: "arrow.up.to.line") {
-                editor.mergeWithPrevious(segment)
             }
         }
     }
@@ -473,6 +540,7 @@ struct TransportBar: View {
     let player: Player
     let separatePlay: Bool
     let compact: Bool
+    var phone: Bool = false
     let onSkip: (Bool) -> Void
     @State private var scrub: Double?
     @Environment(\.pureBlack) private var pureBlack
@@ -481,13 +549,13 @@ struct TransportBar: View {
 
     var body: some View {
         GlassEffectContainer(spacing: 12) {
-        HStack(spacing: 12) {
+        HStack(spacing: phone ? 8 : 12) {
             if separatePlay {
                 Button { player.toggle() } label: {
                     Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 26, weight: .semibold))
+                        .font(.system(size: phone ? 22 : 26, weight: .semibold))
                         .contentTransition(.symbolEffect(.replace))
-                        .frame(width: 70, height: 70)
+                        .frame(width: phone ? 56 : 70, height: phone ? 56 : 70)
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
@@ -514,9 +582,11 @@ struct TransportBar: View {
                 }
                 .buttonStyle(.plain)
 
-                Text(timecode(scrub ?? player.time))
-                    .font(.system(size: 13, weight: .medium).monospacedDigit())
-                    .foregroundStyle(Theme.secondary)
+                if !phone || scrub != nil {
+                    Text(timecode(scrub ?? player.time))
+                        .font(.system(size: 13, weight: .medium).monospacedDigit())
+                        .foregroundStyle(Theme.secondary)
+                }
 
                 Slider(
                     value: Binding(get: { scrub ?? player.time }, set: { scrub = $0 }),
@@ -549,7 +619,7 @@ struct TransportBar: View {
             }
             .padding(.leading, 6)
             .padding(.trailing, 14)
-            .frame(height: 56)
+            .frame(height: phone ? 52 : 56)
             .appGlass(in: .capsule)
         }
         }

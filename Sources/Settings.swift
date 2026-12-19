@@ -165,6 +165,7 @@ struct AppearanceSettings: View {
     @AppStorage(Setting.textSize) private var size = 19.0
     @AppStorage(Setting.lineSpacing) private var spacing = 4.0
     @AppStorage(Setting.columnWidth) private var width = 1
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         Group {
@@ -195,6 +196,7 @@ struct AppearanceSettings: View {
                     SettingSlider(title: "Tamanho", value: $size, range: 14...32, step: 1) { "\(Int($0)) pt" }
                     CardDivider()
                     SettingSlider(title: "Espaço entre linhas", value: $spacing, range: 0...14, step: 1) { "\(Int($0))" }
+                    if sizeClass != .compact {
                     CardDivider()
                     CardRow {
                         Text("Largura do texto")
@@ -205,6 +207,7 @@ struct AppearanceSettings: View {
                         .pickerStyle(.segmented)
                         .labelsHidden()
                         .frame(width: 270)
+                    }
                     }
                 }
             }
@@ -439,6 +442,7 @@ struct LayoutSettings: View {
     @AppStorage(Setting.headerProgress) private var headerProgress = true
     @AppStorage(Setting.headerBackground) private var headerBackground = 0
     @AppStorage(Setting.headerGlass) private var headerGlass = true
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         Group {
@@ -510,7 +514,7 @@ struct LayoutSettings: View {
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
-                        .frame(width: 300)
+                        .frame(width: sizeClass == .compact ? 220 : 300)
                     }
                 }
             }

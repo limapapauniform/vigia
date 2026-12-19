@@ -80,6 +80,30 @@ jobs:
           shot 20_claro -abrir
           shot 21_ajustes_claro -ajustes -paginaAjustes leitura
           ls -la shots
+      - name: Capturar iPhone
+        continue-on-error: true
+        run: |
+          set -x
+          PH=$(xcrun simctl list devices available | grep -m1 -E "iPhone 1[6-9] Pro \(" | grep -oE "[0-9A-F-]{36}")
+          [ -z "$PH" ] && PH=$(xcrun simctl list devices available | grep -m1 "iPhone" | grep -oE "[0-9A-F-]{36}")
+          xcrun simctl boot "$PH"; xcrun simctl bootstatus "$PH"
+          sleep 15
+          APP=$(find dd/Build/Products -name Transcritor.app -maxdepth 3 | head -1)
+          xcrun simctl install "$PH" "$APP"
+          xcrun simctl status_bar "$PH" override --time 9:41 --batteryLevel 100 --batteryState charged --wifiBars 3 || true
+          xcrun simctl ui "$PH" appearance dark
+          B=com.limapapauniform.transcritor
+          pshot() { name=$1; shift; xcrun simctl launch "$PH" $B "$@"; sleep 5; xcrun simctl io "$PH" screenshot shots/$name.png; xcrun simctl terminate "$PH" $B; }
+          pshot p0_vazio
+          DATA=$(xcrun simctl get_app_container "$PH" $B data)
+          python3 Tests/seed.py Tests/exemplo_faster_whisper.json Tests/exemplo.mp3 /tmp/video.mp4 "$DATA/Documents"
+          pshot p1_lista
+          pshot p2_editor -abrir
+          pshot p3_editando -abrir -editar
+          pshot p4_video -abrir -video
+          pshot p5_ajustes -ajustes
+          pshot p6_aparencia -ajustes -paginaAjustes aparencia
+          pshot p7_layout -ajustes -paginaAjustes layout
       - uses: actions/upload-artifact@v4
         with:
           name: capturas
