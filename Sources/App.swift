@@ -31,7 +31,9 @@ final class AppState {
 
 struct RootView: View {
     var body: some View {
-        LibraryView().modifier(AppEnvironment())
+        LibraryView()
+            .modifier(AppEnvironment())
+            .background(ExternalDisplayHook().frame(width: 1, height: 1).accessibilityHidden(true))
     }
 }
 

@@ -8,6 +8,83 @@ import UIKit
 final class ExternalDisplay {
     static let shared = ExternalDisplay()
     var editor: Editor?
+
+    @ObservationIgnored private var windows: [String: UIWindow] = [:]
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private var registration: AnyObject?
+
+    /// O monitor pode chegar por três caminhos: o delegate de cena (iPadOS 26), o acessório de cena
+    /// (iPadOS 27) ou, quando o app roda dentro de outro (LiveContainer), só pela notificação do sistema.
+    func start() {
+        guard observers.isEmpty else { return }
+        let center = NotificationCenter.default
+        for name in [UIScene.willConnectNotification, UIScene.didActivateNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { ExternalDisplay.shared.attachAll() }
+            })
+        }
+        observers.append(center.addObserver(forName: UIScene.didDisconnectNotification, object: nil, queue: .main) { note in
+            let id = (note.object as? UIScene)?.session.persistentIdentifier
+            MainActor.assumeIsolated { if let id { ExternalDisplay.shared.detach(id) } }
+        })
+        attachAll()
+    }
+
+    func attachAll() {
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes { attach(scene) }
+    }
+
+    func attach(_ scene: UIWindowScene) {
+        let id = scene.session.persistentIdentifier
+        guard scene.session.role == .windowExternalDisplayNonInteractive, windows[id] == nil else { return }
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: ExternalRoot())
+        host.view.backgroundColor = .clear
+        window.rootViewController = host
+        window.isHidden = false
+        windows[id] = window
+        NSLog("MONITOR ligado %@", NSCoder.string(for: window.bounds))
+    }
+
+    func detach(_ id: String) {
+        windows[id]?.isHidden = true
+        windows[id] = nil
+    }
+
+    /// Desde o iPadOS 27 o sistema só entrega o monitor a quem registra um "scene accessory".
+    /// A chamada é feita em tempo de execução para o app continuar compilando com o SDK 26.
+    func register(on controller: UIViewController) {
+        #if !targetEnvironment(macCatalyst)
+        guard registration == nil else { return }
+        let make = NSSelectorFromString("externalNonInteractiveSceneAccessoryWithConfiguration:")
+        let add = NSSelectorFromString("registerSceneAccessory:")
+        guard let accessoryClass = NSClassFromString("UISceneAccessory") as? NSObject.Type,
+              accessoryClass.responds(to: make), controller.responds(to: add) else { return }
+        let config = UISceneConfiguration(name: "monitor", sessionRole: .windowExternalDisplayNonInteractive)
+        config.delegateClass = ExternalSceneDelegate.self
+        guard let accessory = accessoryClass.perform(make, with: config)?.takeUnretainedValue() else { return }
+        registration = controller.perform(add, with: accessory)?.takeUnretainedValue()
+        NSLog("MONITOR acessorio registrado")
+        #endif
+    }
+}
+
+/// Fica invisível na tela principal só para registrar o monitor no controlador raiz.
+struct ExternalDisplayHook: UIViewControllerRepresentable {
+    final class Controller: UIViewController {
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            ExternalDisplay.shared.start()
+            ExternalDisplay.shared.register(on: view.window?.rootViewController ?? self)
+        }
+    }
+    func makeUIViewController(context: Context) -> Controller {
+        let c = Controller()
+        c.view.isUserInteractionEnabled = false
+        c.view.backgroundColor = .clear
+        return c
+    }
+    func updateUIViewController(_ controller: Controller, context: Context) {}
 }
 
 final class AppDelegate: NSObject, UIApplicationDelegate {
@@ -27,17 +104,12 @@ final class ExternalSceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
                options connectionOptions: UIScene.ConnectionOptions) {
-        guard let windowScene = scene as? UIWindowScene else { return }
-        let window = UIWindow(windowScene: windowScene)
-        let host = UIHostingController(rootView: ExternalRoot())
-        host.view.backgroundColor = .clear
-        window.rootViewController = host
-        window.isHidden = false
-        self.window = window
+        guard let scene = scene as? UIWindowScene else { return }
+        ExternalDisplay.shared.attach(scene)
     }
 
     func sceneDidDisconnect(_ scene: UIScene) {
-        window = nil
+        ExternalDisplay.shared.detach(scene.session.persistentIdentifier)
     }
 }
 

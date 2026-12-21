@@ -1,0 +1,52 @@
+name: Teste do monitor
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [Sources/External.swift, .github/workflows/monitor.yml]
+jobs:
+  monitor:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          ls -d /Applications/Xcode_*.app
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          xcodebuild -version; xcrun simctl list runtimes
+          brew install xcodegen && xcodegen generate
+      - name: Compilar
+        run: |
+          set +e
+          xcodebuild -project Transcritor.xcodeproj -scheme Transcritor -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath dd CODE_SIGNING_ALLOWED=NO build > sim.log 2>&1
+          code=$?; grep -E "error:|BUILD" sim.log | head -30; exit $code
+      - name: Monitor externo
+        run: |
+          set -x
+          mkdir -p shots
+          APP=$(find dd/Build/Products -name Transcritor.app -maxdepth 3 | head -1)
+          B=com.limapapauniform.transcritor
+          for RT in $(xcrun simctl list runtimes | grep -oE "com.apple.CoreSimulator.SimRuntime.iOS-2[67]-[0-9-]+" | sort -uV | sed -n '1p;$p' | sort -u); do
+            V=$(echo $RT | grep -oE "2[67]-[0-9-]+")
+            TYPE=$(xcrun simctl list devicetypes | grep -E "iPad \(A16\)|iPad Pro 11" | head -1 | grep -oE "com.apple[^)]*")
+            DEV=$(xcrun simctl create "Teste $V" "$TYPE" "$RT") || continue
+            xcrun simctl boot $DEV; xcrun simctl bootstatus $DEV
+            open -a Simulator --args -CurrentDeviceUDID $DEV; sleep 25
+            xcrun simctl install $DEV "$APP"
+            xcrun simctl launch $DEV $B; sleep 6; xcrun simctl terminate $DEV $B
+            python3 Tests/seed.py Tests/exemplo_faster_whisper.json Tests/exemplo.mp3 Tests/exemplo.mp3 "$(xcrun simctl get_app_container $DEV $B data)/Documents" || true
+            xcrun simctl launch $DEV $B -abrir; sleep 6
+            osascript -e 'tell application "Simulator" to activate' -e 'delay 2' -e 'tell application "System Events" to tell process "Simulator" to click menu item "1920×1080 (1080p)" of menu 1 of menu item "External Displays" of menu 1 of menu bar item "I/O" of menu bar 1' || \
+            osascript -e 'tell application "System Events" to tell process "Simulator" to get name of every menu item of menu 1 of menu item "External Displays" of menu 1 of menu bar item "I/O" of menu bar 1' || true
+            sleep 12
+            xcrun simctl io $DEV enumerate | head -60 || true
+            xcrun simctl io $DEV screenshot --display=external shots/externo_$V.png || true
+            xcrun simctl io $DEV screenshot shots/ipad_$V.png || true
+            screencapture -x shots/mac_$V.png || true
+            xcrun simctl spawn $DEV log show --last 3m --predicate 'eventMessage CONTAINS "MONITOR"' --style compact | tail -10 | tee shots/log_$V.txt || true
+            xcrun simctl shutdown $DEV
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: monitor, path: shots }
