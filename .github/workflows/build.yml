@@ -1,0 +1,32 @@
+name: Gerar IPA
+on:
+  push:
+    branches: [mixplayer]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: Compilar sem assinatura
+        run: |
+          xcodebuild -project MixPlayer.xcodeproj -scheme MixPlayer \
+            -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - name: Empacotar
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/MixPlayer.app Payload/
+          zip -qry MixPlayer.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MixPlayer-ipa
+          path: MixPlayer.ipa
+          if-no-files-found: error
