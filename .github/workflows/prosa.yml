@@ -1,0 +1,74 @@
+name: Prosa
+
+on:
+  push:
+    branches: [prosa]
+
+jobs:
+  ipa:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+      - name: Testes
+        run: |
+          swiftc Sources/Compare.swift Sources/Content.swift Tests/main.swift -o /tmp/testes && /tmp/testes
+      - uses: actions/upload-artifact@v4
+        with: { name: pedidos, path: /tmp/pedidos.json }
+      - run: brew install xcodegen && xcodegen generate
+      - name: Compilar
+        run: |
+          set +e
+          xcodebuild -project Prosa.xcodeproj -target Prosa -configuration Release -sdk iphoneos SYMROOT="$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > build.log 2>&1
+          code=$?; grep -E "error:|warning: |BUILD (SUCC|FAIL)" build.log | sort -u | head -80
+          [ $code = 0 ] || exit $code
+          mkdir Payload && cp -R build/Release-iphoneos/Prosa.app Payload/ && zip -qry Prosa.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with: { name: Prosa-ipa, path: Prosa.ipa }
+
+  capturas:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+      - run: brew install xcodegen && xcodegen generate
+      - name: Compilar para o simulador
+        run: |
+          set +e
+          xcodebuild -project Prosa.xcodeproj -scheme Prosa -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath dd CODE_SIGNING_ALLOWED=NO build > sim.log 2>&1
+          code=$?; grep -E "error:|BUILD" sim.log | sort -u | head -50; exit $code
+      - name: Capturar
+        run: |
+          B=com.limapapauniform.prosa; APP=$(find dd/Build/Products -name Prosa.app -maxdepth 3 | head -1); mkdir -p shots
+          pick() { xcrun simctl list devices available | grep -m1 -E "$1" | grep -oE "[0-9A-F-]{36}"; }
+          boot() { xcrun simctl boot "$1"; xcrun simctl bootstatus "$1" >/dev/null; sleep 15; xcrun simctl install "$1" "$APP"
+            xcrun simctl status_bar "$1" override --time 9:41 --batteryLevel 100 --batteryState charged --wifiBars 3 || true
+            xcrun simctl privacy "$1" grant microphone $B || true; xcrun simctl ui "$1" appearance dark; }
+          shot() { n=$1; shift; xcrun simctl launch "$DEV" $B "$@"; sleep 6
+            xcrun simctl spawn "$DEV" launchctl list | grep -q $B || echo "::error::$n fechou sozinho"
+            xcrun simctl io "$DEV" screenshot shots/$n.png; xcrun simctl terminate "$DEV" $B; }
+          DEV=$(pick "iPhone 1[6-9] Pro \("); [ -z "$DEV" ] && DEV=$(pick "iPhone"); boot "$DEV"
+          shot p00_primeira
+          shot p01_conta -conta
+          shot p02_conversas -demo
+          shot p03_conversa -demo -conversa
+          shot p04_pronuncia -demo -pronuncia
+          shot p05_pacote -demo -pacote
+          shot p06_treino -demo -treino
+          shot p07_resultado -demo -treino -resultado
+          shot p08_historico -demo -historico
+          shot p09_sessao -demo -sessao
+          shot p10_professor -demo -professor
+          shot p11_criar -demo -criar
+          xcrun simctl ui "$DEV" appearance light
+          shot p12_claro -demo -conversa
+          shot p13_ajustes_claro -demo -ajustes
+          DEV=$(pick "iPad Pro 11"); [ -z "$DEV" ] && DEV=$(pick "iPad"); boot "$DEV"
+          shot i01_conversas -demo
+          shot i02_conversa -demo -conversa
+          shot i03_resultado -demo -treino -resultado
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: capturas, path: shots }
